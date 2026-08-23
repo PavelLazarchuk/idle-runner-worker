@@ -143,7 +143,7 @@ Some failures belong to the worker rather than to a task. Each one rejects **eve
 
 Only the first is fatal. A worker that has never spoken is assumed to be dead — a `push` would post into a void and wait for a reply that cannot come — so the runner is marked as crashed and **later pushes reject too**, with the original failure and a note about how to recover. The other two say nothing about the health of the thread, so the runner keeps using it.
 
-An uncaught error in a worker that **has** already answered a call is a different thing: the worker is demonstrably alive, and the throw belongs to something else running in it — a stray timer, an unrelated listener, a library with an opinion. Workers survive uncaught errors, so calls in flight still get their answers and the runner keeps serving. The error is reported through `onError` if you passed one; the browser logs it either way.
+An uncaught error in a worker that **has** already answered a call is a different thing: the worker is demonstrably alive, and the throw belongs to something else running in it — a stray timer, an unrelated listener, a library with an opinion. Workers survive uncaught errors, so calls in flight still get their answers and the runner keeps serving. The error is reported through `onError` if you passed one; the browser logs it either way. A `node:worker_threads` thread does not survive one — see [Node.js](#nodejs-worker_threads).
 
 Recovery from a crash is manual by default: `terminate()`, then push again to get a fresh worker. Pass `autoRestart` to have the runner do it for you — the dead worker is terminated and unhooked, and the next `push` starts a new one:
 
@@ -269,6 +269,7 @@ The browser entry stays free of Node builtins — `node:worker_threads` and `nod
 Two things differ from the browser, both because a Node thread is not a Web Worker:
 
 - **A thread can vanish without an `error` event.** `process.exit()` inside the worker, an OOM kill, a native crash: in a browser that cannot happen, and in Node every call in flight would wait forever for a reply that is never coming. An `exit` that no `error` preceded is reported as a worker failure, so those calls reject like any other crash — with the exit code in the message. An exit caused by `terminate()` is not, because the runner detaches its listeners before terminating.
+- **A thread that fails is gone, however long it served.** The rule above — a worker that has already answered a call survives an uncaught error — is a browser rule; a Node thread does not survive one, and it does not come back from an exit either. So both are fatal here whatever the thread answered first: the calls in flight reject, and later pushes reject until you `terminate()` or pass `autoRestart`.
 - **A live thread keeps the process alive.** Call `terminate()` when the work is done, or `unref()` the worker inside the factory if it should never hold the process open.
 
 `createWorkerPool` sizes itself from `os.availableParallelism()` rather than `navigator.hardwareConcurrency`, so it respects the CPU quota a container was given.

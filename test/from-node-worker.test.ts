@@ -112,6 +112,17 @@ describe('fromNodeWorker', () => {
         expect(listener).not.toHaveBeenCalled();
     });
 
+    it('marks what it reports fatal — a Node thread does not outlive its error', () => {
+        const node = new FakeNodeWorker();
+        const worker = fromNodeWorker(node);
+        const seen: unknown[] = [];
+
+        worker.addEventListener('error', event => seen.push(event));
+        node.emit('exit', 3);
+
+        expect(seen).toEqual([{ message: 'the worker thread exited with code 3', fatal: true }]);
+    });
+
     it('forwards the transfer list and terminates the thread underneath', () => {
         const node = new FakeNodeWorker();
         const worker = fromNodeWorker(node);
@@ -147,5 +158,61 @@ describe('createWorkerRunner over node:worker_threads', () => {
 
         await expect(call).rejects.toThrow(/exited with code 3/);
         expect(runner.size).toBe(0);
+    });
+
+    it('rejects a call in flight when the thread exits after answering an earlier one', async () => {
+        const node = new FakeNodeWorker();
+        const runner = createWorkerRunner(() => node);
+        const answered = runner.push('double', 21);
+
+        node.emit('message', { id: node.messages[0]!.id, ok: true, value: 42 });
+        await expect(answered).resolves.toBe(42);
+
+        const call = runner.push('double', 21);
+        node.emit('exit', 3);
+
+        await expect(call).rejects.toThrow(/exited with code 3/);
+        expect(runner.size).toBe(0);
+    });
+
+    it('rejects a call in flight when the thread errors after answering an earlier one', async () => {
+        const node = new FakeNodeWorker();
+        const runner = createWorkerRunner(() => node);
+        const answered = runner.push('double', 21);
+
+        node.emit('message', { id: node.messages[0]!.id, ok: true, value: 42 });
+        await expect(answered).resolves.toBe(42);
+
+        const call = runner.push('double', 21);
+        node.emit('error', new Error('worker blew up'));
+
+        await expect(call).rejects.toThrow(/worker blew up/);
+    });
+
+    it('starts a fresh thread after a fatal exit when autoRestart is on', async () => {
+        const threads: FakeNodeWorker[] = [];
+        const runner = createWorkerRunner(
+            () => {
+                const created = new FakeNodeWorker();
+                threads.push(created);
+
+                return created;
+            },
+            { autoRestart: true }
+        );
+
+        const answered = runner.push('double', 21);
+        threads[0]!.emit('message', { id: threads[0]!.messages[0]!.id, ok: true, value: 42 });
+        await expect(answered).resolves.toBe(42);
+
+        const lost = runner.push('double', 1);
+        threads[0]!.emit('exit', 3);
+        await expect(lost).rejects.toThrow(/exited with code 3/);
+
+        const next = runner.push('double', 2);
+        expect(threads).toHaveLength(2);
+
+        threads[1]!.emit('message', { id: threads[1]!.messages[0]!.id, ok: true, value: 4 });
+        await expect(next).resolves.toBe(4);
     });
 });

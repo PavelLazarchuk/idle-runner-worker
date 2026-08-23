@@ -120,6 +120,14 @@ describe('node worker_threads adapter', () => {
         await expect(thread.push('vanish')).rejects.toThrow(/exited with code 3/);
     });
 
+    it('rejects calls in flight when a thread that already answered one exits', async () => {
+        const thread = runner();
+
+        await expect(thread.push('double', 21)).resolves.toBe(42);
+        await expect(thread.push('vanish')).rejects.toThrow(/exited with code 3/);
+        expect(thread.size).toBe(0);
+    });
+
     it('spreads calls across a pool and reports one size for all of it', async () => {
         const pool = createWorkerPool<typeof tasks>(() => new Worker(workerUrl), { size: 3 });
         live.push(pool);

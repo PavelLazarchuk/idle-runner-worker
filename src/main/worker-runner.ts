@@ -123,7 +123,7 @@ export function createWorkerRunner<T extends Record<keyof T, AnyWorkerTask> = Wo
         const where = event.filename ? ` (${event.filename}:${event.lineno})` : '';
         const detail = `${event.message || 'uncaught error'}${where}`;
 
-        if (everAnswered) {
+        if (everAnswered && !(event as { fatal?: boolean }).fatal) {
             reportError(new Error(`uncaught error in the worker: ${detail}`));
 
             return;

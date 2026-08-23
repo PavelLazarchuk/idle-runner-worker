@@ -24,6 +24,11 @@ interface Bridge {
  * that is never coming. An exit that no `'error'` preceded is reported as a worker
  * failure, so those calls reject like any other crash. Exits caused by a `terminate()`
  * from the runner are not: the runner detaches its listeners before terminating.
+ *
+ * Both reports are marked fatal, which is what tells the runner the thread is gone for
+ * good. A browser worker outlives an uncaught error, so the runner keeps the calls in
+ * flight waiting once that worker has answered anything at all; a Node thread does not
+ * outlive one, and those calls have to reject however long the thread ran first.
  */
 export function fromNodeWorker(worker: NodeWorkerLike): Worker {
     const bridges = new Map<string, Map<DomListener, Bridge[]>>();
@@ -66,7 +71,10 @@ export function fromNodeWorker(worker: NodeWorkerLike): Worker {
             if (type !== 'error') return;
 
             const report = (message: string) =>
-                (listener as (event: { message: string }) => void)({ message });
+                (listener as (event: { message: string; fatal: boolean }) => void)({
+                    message,
+                    fatal: true,
+                });
 
             track(type, listener, {
                 _event: 'error',
