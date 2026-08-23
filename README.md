@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@idle-runner/worker.svg)](https://www.npmjs.com/package/@idle-runner/worker)
 [![npm downloads](https://img.shields.io/npm/dm/@idle-runner/worker.svg)](https://www.npmjs.com/package/@idle-runner/worker)
 
-Send heavy work to a worker and `await` the result. ~1.2kb on the main thread, ~1.4kb in the worker, zero dependencies.
+Send heavy work to a worker and `await` the result. ~1.4 kB gzipped on the main thread, ~1.35 kB in the worker, zero dependencies.
 
 `@idle-runner/core` defers work **on** the main thread — a 200ms computation is still 200ms of main thread, just chopped up. This package moves it **off** the main thread entirely: a named task registry inside the worker, one promise per call on the outside, plus the two things hand-rolled `postMessage` code always ends up missing — cancellation and transferables.
 
@@ -229,9 +229,51 @@ Both halves ship from one entry point. They share nothing at runtime and the pac
 
 Safe to import on a server. No worker is created until the first `push`, and `defineWorkerTasks()` outside a worker realm warns and no-ops instead of installing a listener that could never fire. No `typeof window` guard, no dynamic import. Covered by [`test/ssr.test.ts`](test/ssr.test.ts).
 
-A worker realm here means the Web Worker one — a global `postMessage` and `addEventListener`, and no `window`. Node's own `worker_threads` is not it: there the channel is `parentPort`, so `defineWorkerTasks()` warns and registers nothing. This package is for browser workers; a Node thread pool is a different tool.
+A worker realm here means the Web Worker one — a global `postMessage` and `addEventListener`, and no `window`. Node's `worker_threads` is not that: there the channel is `parentPort`, so `defineWorkerTasks()` from the main entry warns and registers nothing. Node threads have [their own entry](#nodejs-worker_threads), `@idle-runner/worker/node`, which speaks the same protocol over `parentPort`.
 
 If the environment has no `Worker` at all, the failure surfaces as a **rejected** `push` — never as a throw out of `createWorkerRunner` or at import time.
+
+## Node.js (`worker_threads`)
+
+`@idle-runner/worker/node` is the same package against `node:worker_threads`: same protocol, same `push(name, payload)`, same cancellation and transferables. Only the two ends change — a factory that returns a Node `Worker`, and a task host that listens on `parentPort`.
+
+```ts
+// tasks.worker.ts
+import { defineWorkerTasks, transfer } from '@idle-runner/worker/node';
+
+export const tasks = {
+    parse: (csv: string) => parseCsv(csv),
+    hash: (buffer: ArrayBuffer) => transfer(sha256(buffer), [buffer]),
+};
+
+defineWorkerTasks(tasks);
+```
+
+```ts
+// app.ts
+import { Worker } from 'node:worker_threads';
+import { createWorkerRunner } from '@idle-runner/worker/node';
+import type { tasks } from './tasks.worker.js';
+
+const runner = createWorkerRunner<typeof tasks>(
+    () => new Worker(new URL('./tasks.worker.js', import.meta.url))
+);
+
+const rows = await runner.push('parse', csv);
+```
+
+The URL points at the **compiled** worker file — Node loads a worker itself, without your bundler or a TypeScript loader in the way. `import type` is erased, so importing the task module for its types costs nothing at runtime.
+
+The browser entry stays free of Node builtins — `node:worker_threads` and `node:os` are imported only from this one — so nothing here reaches a page bundle.
+
+Two things differ from the browser, both because a Node thread is not a Web Worker:
+
+- **A thread can vanish without an `error` event.** `process.exit()` inside the worker, an OOM kill, a native crash: in a browser that cannot happen, and in Node every call in flight would wait forever for a reply that is never coming. An `exit` that no `error` preceded is reported as a worker failure, so those calls reject like any other crash — with the exit code in the message. An exit caused by `terminate()` is not, because the runner detaches its listeners before terminating.
+- **A live thread keeps the process alive.** Call `terminate()` when the work is done, or `unref()` the worker inside the factory if it should never hold the process open.
+
+`createWorkerPool` sizes itself from `os.availableParallelism()` rather than `navigator.hardwareConcurrency`, so it respects the CPU quota a container was given.
+
+Covered end to end in [`test/node-worker.test.ts`](test/node-worker.test.ts) — real threads, real structured clone, real transfers, and a task that calls `process.exit()` to prove the hang is caught.
 
 ## API
 
@@ -276,6 +318,18 @@ Runs inside the worker. Registers a plain object of task functions: a sync funct
 A task may declare its payload optional (`(payload?: T) => …`), in which case `push` will take it or leave it.
 
 An unknown task name rejects the call with a clear error rather than going silent, and so does an `async function*` — an async generator is neither of the two shapes the host can drive, and a wrong answer is worse than a failure.
+
+### `@idle-runner/worker/node`
+
+The Node entry re-exports the whole API with the two ends swapped for `node:worker_threads`:
+
+| Export                               | Difference from the browser entry                                                                                                                          |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createWorkerRunner(factory, opts?)` | `factory` returns a Node `Worker` instead of a `Worker`. Same options, same members.                                                                       |
+| `createWorkerPool(factory, opts?)`   | Same, and `size` defaults to `os.availableParallelism() - 1`, capped at 4.                                                                                 |
+| `defineWorkerTasks(tasks)`           | Listens on `parentPort`. On the main thread — where `parentPort` is `null` — it warns and registers nothing, so the module stays importable for its types. |
+| `transfer(value, transferables)`     | Unchanged.                                                                                                                                                 |
+| `fromNodeWorker(worker)`             | The adapter itself: wraps a Node worker in the `Worker` interface, for code that would rather build the runner by hand.                                    |
 
 ### `transfer(value, transferables)`
 

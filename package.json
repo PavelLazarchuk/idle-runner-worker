@@ -18,7 +18,24 @@
                 "default": "./dist/index.cjs"
             }
         },
+        "./node": {
+            "import": {
+                "types": "./dist/node/index.d.ts",
+                "default": "./dist/node/index.js"
+            },
+            "require": {
+                "types": "./dist/node/index.d.cts",
+                "default": "./dist/node/index.cjs"
+            }
+        },
         "./package.json": "./package.json"
+    },
+    "typesVersions": {
+        "*": {
+            "node": [
+                "./dist/node/index.d.ts"
+            ]
+        }
     },
     "files": [
         "dist"
@@ -81,6 +98,7 @@
         "@types/node": "^26.1.1",
         "@vitest/browser": "^4.1.10",
         "@vitest/browser-playwright": "^4.1.10",
+        "esbuild": "^0.27.7",
         "eslint": "^10.7.0",
         "husky": "^9.1.7",
         "lint-staged": "^17.0.8",

@@ -1,30 +1,49 @@
 [
     {
-        "name": "ESM, everything",
+        "name": "@idle-runner/worker",
         "path": "dist/index.js",
-        "limit": "2.75 kB"
+        "limit": "2.95 kB",
+        "gzip": true
     },
     {
-        "name": "ESM, main thread only (createWorkerRunner)",
+        "name": "@idle-runner/worker (cjs)",
+        "path": "dist/index.cjs",
+        "limit": "3.05 kB",
+        "gzip": true
+    },
+    {
+        "name": "@idle-runner/worker/node",
+        "path": "dist/node/index.js",
+        "ignore": ["os", "node:os", "worker_threads", "node:worker_threads"],
+        "limit": "3.5 kB",
+        "gzip": true
+    },
+    {
+        "name": "@idle-runner/worker/node (cjs)",
+        "path": "dist/node/index.cjs",
+        "ignore": ["os", "node:os", "worker_threads", "node:worker_threads"],
+        "limit": "3.6 kB",
+        "gzip": true
+    },
+    {
+        "name": "tree-shaking: { createWorkerRunner } only",
         "path": "dist/index.js",
         "import": "{ createWorkerRunner }",
-        "limit": "1.3 kB"
+        "limit": "1.55 kB",
+        "gzip": true
     },
     {
-        "name": "ESM, main thread pool (createWorkerPool)",
+        "name": "tree-shaking: { createWorkerPool } only",
         "path": "dist/index.js",
         "import": "{ createWorkerPool }",
-        "limit": "1.6 kB"
+        "limit": "1.8 kB",
+        "gzip": true
     },
     {
-        "name": "ESM, worker side only (defineWorkerTasks, transfer)",
+        "name": "tree-shaking: { defineWorkerTasks, transfer } only",
         "path": "dist/index.js",
         "import": "{ defineWorkerTasks, transfer }",
-        "limit": "1.5 kB"
-    },
-    {
-        "name": "CJS, everything",
-        "path": "dist/index.cjs",
-        "limit": "2.75 kB"
+        "limit": "1.5 kB",
+        "gzip": true
     }
 ]
