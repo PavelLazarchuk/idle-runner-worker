@@ -141,7 +141,7 @@ Some failures belong to the worker rather than to a task. Each one rejects **eve
 - a reply that could not be deserialised;
 - a payload the worker could not deserialise, which never reaches a task and so can never be answered by id.
 
-Only the first is fatal. A worker that has never spoken is assumed to be dead — a `push` would post into a void and wait for a reply that cannot come — so the runner is marked as crashed and **later pushes reject too**, with the original failure and a note about how to recover. The other two say nothing about the health of the thread, so the runner keeps using it.
+Only the first is fatal. A worker that has never spoken is assumed to be dead — a `push` would post into a void and wait for a reply that cannot come — so the runner is marked as crashed and **later pushes reject too**, with the original failure and a note about how to recover. The dead worker itself is terminated and unhooked right away, so a crashed runner holds no thread while it waits for you. The other two say nothing about the health of the thread, so the runner keeps using it.
 
 An uncaught error in a worker that **has** already answered a call is a different thing: the worker is demonstrably alive, and the throw belongs to something else running in it — a stray timer, an unrelated listener, a library with an opinion. Workers survive uncaught errors, so calls in flight still get their answers and the runner keeps serving. The error is reported through `onError` if you passed one; the browser logs it either way. A `node:worker_threads` thread does not survive one — see [Node.js](#nodejs-worker_threads).
 
@@ -172,7 +172,7 @@ const [a, b, c] = await Promise.all([
 ]); // three threads, not three turns
 ```
 
-`push`, `clear`, `terminate` and `size` mean exactly what they do on a single runner, so swapping one in is a one-line change. Each call goes to the least busy worker, and workers are still created lazily — a pool that never sees two calls at once never starts a second thread. `size` defaults to `hardwareConcurrency - 1`, capped at 4, and to 2 where the browser does not report `hardwareConcurrency`.
+`push`, `clear`, `terminate` and `size` mean exactly what they do on a single runner, so swapping one in is a one-line change. Each call goes to the least busy worker, and workers are still created lazily — a pool that never sees two calls at once never starts a second thread. A worker that has crashed for good is skipped, so one bad thread does not take the pool down with it: calls go to the workers that are still alive, and only once all of them have crashed do pushes reject. `terminate()` resets every worker, as on a single runner. `size` defaults to `hardwareConcurrency - 1`, capped at 4, and to 2 where the browser does not report `hardwareConcurrency`.
 
 Workers share nothing. A task that caches something between calls, or that expects to see every call, must stay on a single `createWorkerRunner` — on a pool it would see an arbitrary subset.
 

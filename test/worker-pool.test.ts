@@ -190,4 +190,47 @@ describe('createWorkerPool', () => {
         workers[1]!.reply({ id: workers[1]!.idOf(0), ok: true, value: 'still here' });
         await expect(healthy).resolves.toBe('still here');
     });
+
+    it('sends later calls past a worker that has failed for good', async () => {
+        const { pool, workers } = makePool({ size: 2 });
+
+        const doomed = pool.push('a');
+        doomed.catch(() => {});
+        workers[0]!.emitError('import failed', 'tasks.worker.js', 1);
+        await expect(doomed).rejects.toThrow(/import failed/);
+
+        const calls = [pool.push('b'), pool.push('c'), pool.push('d'), pool.push('e')];
+
+        expect(workers).toHaveLength(2);
+        expect(workers[0]!.messages).toHaveLength(1);
+        expect(workers[1]!.messages.map(message => message.name)).toEqual(['b', 'c', 'd', 'e']);
+
+        workers[1]!.messages.forEach((_, index) =>
+            workers[1]!.reply({ id: workers[1]!.idOf(index), ok: true, value: index })
+        );
+        await expect(Promise.all(calls)).resolves.toEqual([0, 1, 2, 3]);
+    });
+
+    it('rejects once every worker has failed, and serves again after terminate()', async () => {
+        const { pool, workers } = makePool({ size: 2 });
+
+        const first = pool.push('a');
+        const second = pool.push('b');
+        first.catch(() => {});
+        second.catch(() => {});
+        workers[0]!.emitError('boom');
+        workers[1]!.emitError('boom');
+
+        await expect(pool.push('c')).rejects.toThrow(/no longer usable/);
+        expect(workers.map(worker => worker.terminated)).toEqual([true, true]);
+
+        pool.terminate();
+        const d = pool.push('d');
+        const e = pool.push('e');
+        expect(workers).toHaveLength(4);
+
+        workers[2]!.reply({ id: workers[2]!.idOf(0), ok: true, value: 'd' });
+        workers[3]!.reply({ id: workers[3]!.idOf(0), ok: true, value: 'e' });
+        await expect(Promise.all([d, e])).resolves.toEqual(['d', 'e']);
+    });
 });

@@ -5,7 +5,7 @@ import type {
     WorkerRunner,
     WorkerTasks,
 } from '../shared/types';
-import { createWorkerRunner } from './worker-runner';
+import { createWorkerRunner, hasFailed } from './worker-runner';
 import { devWarn } from '../shared/dev';
 
 const MAX_DEFAULT_SIZE = 4;
@@ -46,7 +46,9 @@ function resolveSize(size: number | undefined): number {
  * ```
  *
  * Each call goes to the least busy worker, ties to the earliest one, which is what
- * keeps the pool at a single thread until real concurrency asks for another. Workers
+ * keeps the pool at a single thread until real concurrency asks for another. A worker
+ * that has failed for good is skipped, so the pool keeps serving on the rest; only
+ * once every worker has failed do calls reject, until `terminate()` resets them. Workers
  * share nothing: a task that relies on state left behind by an earlier call must not
  * run on a pool.
  */
@@ -62,14 +64,15 @@ export function createWorkerPool<T extends Record<keyof T, AnyWorkerTask> = Work
     }
 
     const leastBusy = (): WorkerRunner<T> => {
-        let best = workers[0]!;
+        let best: WorkerRunner<T> | null = null;
 
         for (const candidate of workers) {
+            if (hasFailed(candidate)) continue;
             if (candidate.size === 0) return candidate;
-            if (candidate.size < best.size) best = candidate;
+            if (best === null || candidate.size < best.size) best = candidate;
         }
 
-        return best;
+        return best ?? workers[0]!;
     };
 
     const pool = {

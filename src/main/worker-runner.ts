@@ -44,6 +44,12 @@ interface PendingCall {
     _onAbort: (() => void) | null;
 }
 
+const failures = new WeakMap<object, () => boolean>();
+
+export function hasFailed(runner: object): boolean {
+    return failures.get(runner)?.() === true;
+}
+
 /**
  * The main-thread half. Owns exactly one worker per runner, created lazily on the
  * first `push` — which is what keeps the module importable on a server, and what
@@ -145,6 +151,7 @@ export function createWorkerRunner<T extends Record<keyof T, AnyWorkerTask> = Wo
         const exhausted = autoRestart ? ` after ${restarts} restart(s)` : '';
         crashMessage = `worker failed: ${detail}; the worker is no longer usable${exhausted} — call terminate() before pushing again`;
 
+        disposeWorker();
         rejectAll(new Error(crashMessage), false);
     };
 
@@ -286,6 +293,8 @@ export function createWorkerRunner<T extends Record<keyof T, AnyWorkerTask> = Wo
             return pending.size;
         },
     };
+
+    failures.set(runner, () => crashMessage !== null);
 
     return runner as unknown as WorkerRunner<T>;
 }
